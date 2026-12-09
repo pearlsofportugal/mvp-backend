@@ -125,6 +125,7 @@ def record_call(
     prompt_tokens: int | None = None,
     output_tokens: int | None = None,
     total_tokens: int | None = None,
+    thinking_tokens: int | None = None,
     duration_ms: int | None = None,
     error: str | None = None,
     listing_id: Any = None,
@@ -142,6 +143,7 @@ def record_call(
             prompt_tokens=prompt_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
+            thinking_tokens=thinking_tokens,
             cost_eur=estimate_cost_eur(prompt_tokens, output_tokens),
             duration_ms=duration_ms,
             error=error[:_ERROR_MAX_CHARS] if error else None,
@@ -170,6 +172,8 @@ async def get_usage_summary(db: AsyncSession, days: int = 7) -> dict[str, Any]:
                 func.coalesce(func.sum(AiUsageLog.total_tokens), 0),
                 func.coalesce(func.sum(AiUsageLog.cost_eur), 0),
                 func.count().filter(AiUsageLog.status == STATUS_ERROR),
+                func.coalesce(func.sum(AiUsageLog.prompt_tokens), 0),
+                func.coalesce(func.sum(AiUsageLog.thinking_tokens), 0),
             )
             .where(AiUsageLog.created_at >= since)
             .group_by(day)
@@ -183,12 +187,16 @@ async def get_usage_summary(db: AsyncSession, days: int = 7) -> dict[str, Any]:
             "tokens": int(r[2]),
             "cost_eur": float(r[3]) if r[3] else None,
             "errors": int(r[4]),
+            "prompt_tokens": int(r[5]),
+            "thinking_tokens": int(r[6]),
         }
         for r in rows
     ]
     today_row = next((h for h in history if h["date"] == today.date().isoformat()), None)
     calls = today_row["calls"] if today_row else 0
     tokens = today_row["tokens"] if today_row else 0
+    prompt_tokens = today_row["prompt_tokens"] if today_row else 0
+    thinking_tokens = today_row["thinking_tokens"] if today_row else 0
     cost = Decimal(str(today_row["cost_eur"] or 0)) if today_row else Decimal(0)
 
     by_operation = (
@@ -203,6 +211,8 @@ async def get_usage_summary(db: AsyncSession, days: int = 7) -> dict[str, Any]:
         "date": today.date().isoformat(),
         "calls": calls,
         "tokens": tokens,
+        "prompt_tokens": prompt_tokens,
+        "thinking_tokens": thinking_tokens,
         "cost_eur": float(cost) if cost else None,
         "limits": {
             "calls": settings.ai_daily_call_limit or None,

@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.gemini_adapter import gemini_adapter
 from app.config import settings
 from app.core.exceptions import EnrichmentError, NotFoundError
+from app.services.ai_staleness_service import stamp_success
+from app.utils.ai_input_hash import prompt_description
 from app.core.lifecycle import STATUS_ACTIVE
 from app.core.logging import get_logger
 from app.core.prompt_loader import render_prompt
@@ -257,7 +259,6 @@ def _build_multilang_prompt(listing: "Listing", keywords: list[str], locales: li
         f"Typology: {listing.typology or ''}",
         f"Bedrooms: {listing.bedrooms or ''}",
         f"Bathrooms: {listing.bathrooms or ''}",
-        f"Price: {listing.price_amount or ''} {listing.price_currency or ''}",
         f"Area (useful): {listing.area_useful_m2 or ''} m²",
         f"District: {listing.district or ''}",
         f"County: {listing.county or ''}",
@@ -265,7 +266,7 @@ def _build_multilang_prompt(listing: "Listing", keywords: list[str], locales: li
         f"Energy certificate: {listing.energy_certificate or ''}",
         f"Features: garage={listing.has_garage}, pool={listing.has_pool}, "
         f"elevator={listing.has_elevator}, balcony={listing.has_balcony}",
-        f"Description: {listing.description_clean or listing.description or listing.raw_description or ''}",
+        f"Description: {prompt_description(listing)}",
     ]
 
     return render_prompt(
@@ -401,6 +402,7 @@ async def enrich_listing_translations(
             merged[locale] = locale_output.model_dump(exclude_none=True)
         listing.enriched_translations = merged
         _fill_derived_fields(listing, merged)
+        stamp_success(listing)
 
         results = {
             locale: LocaleEnrichmentOutput.model_validate(merged.get(locale, {}))

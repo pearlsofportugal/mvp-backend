@@ -32,6 +32,7 @@ class AiUsageLog(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1, comment="API attempts made (retries can each be billed)")
     prompt_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer, comment="candidate + thinking tokens")
+    thinking_tokens: Mapped[int | None] = mapped_column(Integer, comment="the thinking share of output_tokens")
     total_tokens: Mapped[int | None] = mapped_column(Integer)
     cost_eur: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), comment="NULL when no prices are configured")
     status: Mapped[str] = mapped_column(String(10), default=STATUS_OK)

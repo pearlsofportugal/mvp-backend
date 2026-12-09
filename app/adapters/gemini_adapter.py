@@ -41,10 +41,11 @@ def _token_count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _usage_from(response: Any) -> tuple[int | None, int | None, int | None]:
-    """(prompt, output, total) tokens from a response's usage_metadata; None for what is missing.
+def _usage_from(response: Any) -> tuple[int | None, int | None, int | None, int | None]:
+    """(prompt, output, total, thinking) tokens from a response's usage_metadata; None for what is missing.
 
-    Thinking tokens are billed as output, so they are added to the candidate tokens.
+    Thinking tokens are billed as output, so they are added to the candidate tokens (``output``) and
+    also reported on their own.
     """
     meta = getattr(response, "usage_metadata", None)
     prompt = _token_count(getattr(meta, "prompt_token_count", None))
@@ -52,7 +53,12 @@ def _usage_from(response: Any) -> tuple[int | None, int | None, int | None]:
     thoughts = _token_count(getattr(meta, "thoughts_token_count", None))
     output = None if candidates is None and thoughts is None else (candidates or 0) + (thoughts or 0)
     total = _token_count(getattr(meta, "total_token_count", None))
-    return prompt, output, total
+    return prompt, output, total, thoughts
+
+
+def _thinking_config() -> dict[str, Any]:
+    level = (settings.google_genai_thinking_level or "").strip().upper()
+    return {"thinking_config": {"thinking_level": level}} if level else {}
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -127,6 +133,7 @@ class GeminiAdapter:
                         # Fail fast instead of hanging forever — see the
                         # comment on google_genai_timeout_ms in config.py.
                         "http_options": {"timeout": settings.google_genai_timeout_ms},
+                        **_thinking_config(),
                     },
                     contents=prompt,
                 )
@@ -134,10 +141,10 @@ class GeminiAdapter:
                 # model is non-deterministic, so a fresh attempt may well
                 # produce valid JSON even though nothing else changed.
                 result = _extract_json(str(response.text))
-                prompt_tokens, output_tokens, total_tokens = _usage_from(response)
+                prompt_tokens, output_tokens, total_tokens, thinking_tokens = _usage_from(response)
                 ai_usage_service.record_call(
                     status=STATUS_OK, attempts=attempts, prompt_tokens=prompt_tokens,
-                    output_tokens=output_tokens, total_tokens=total_tokens,
+                    output_tokens=output_tokens, total_tokens=total_tokens, thinking_tokens=thinking_tokens,
                     duration_ms=int((time.monotonic() - started) * 1000), **context,
                 )
                 return result

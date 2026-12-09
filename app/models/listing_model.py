@@ -132,6 +132,15 @@ class Listing(Base):
     # updated_at only moves when this changes.
     content_hash: Mapped[str | None] = mapped_column(String(64))
 
+    # AI copy bookkeeping. ai_input_hash is the hash of the prompt inputs (utils/ai_input_hash) the stored
+    # enriched_translations were written from; a mismatch means the copy is stale. The failure columns drive
+    # the retry backoff so a listing the model keeps failing on is not retried every night forever.
+    ai_input_hash: Mapped[str | None] = mapped_column(String(64))
+    ai_enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_failed_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    ai_last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_last_error: Mapped[str | None] = mapped_column(Text)
+
     # Foreign key to scrape job
     scrape_job_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
 

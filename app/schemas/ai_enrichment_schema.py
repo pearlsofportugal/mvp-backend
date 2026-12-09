@@ -33,6 +33,8 @@ class AiUsageDay(BaseModel):
     tokens: int = Field(..., ge=0)
     cost_eur: float | None = Field(None, description="None until model prices are configured.")
     errors: int = Field(..., ge=0, description="Logged calls that ended in an error.")
+    prompt_tokens: int = Field(0, ge=0)
+    thinking_tokens: int = Field(0, ge=0, description="Share of the day's output tokens spent thinking.")
 
 
 class AiUsageLimits(BaseModel):
@@ -47,6 +49,8 @@ class AiUsageSummary(BaseModel):
     date: str = Field(..., description="Today (UTC).")
     calls: int = Field(..., ge=0)
     tokens: int = Field(..., ge=0)
+    prompt_tokens: int = Field(0, ge=0, description="Input tokens today.")
+    thinking_tokens: int = Field(0, ge=0, description="Thinking tokens today (billed as output).")
     cost_eur: float | None = None
     limits: AiUsageLimits
     budget_reached: bool = Field(..., description="True once a limit stops new AI calls until resets_at.")

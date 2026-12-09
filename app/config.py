@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     google_genai_api_key: str = ""
     google_genai_model: str = "gemini-3-flash-preview"
     google_genai_temperature: float = 0.7
+    # How much the model "thinks" before answering (minimal | low | medium | high). Thinking tokens are
+    # billed as output and were most of a call's tokens. Empty keeps the model's own default; lower it
+    # once /enrichment/ai/usage (thinking_tokens) shows where the tokens go and a sample reads well.
+    google_genai_thinking_level: str = ""
     # Per-request HTTP timeout for the Gemini SDK, in milliseconds. Without
     # this the SDK has no timeout at all — a stalled call (seen live: a
     # generate_content() that never returned and never raised) hangs the

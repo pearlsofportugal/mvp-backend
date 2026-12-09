@@ -166,6 +166,7 @@ class TestAdapter:
         (row,) = _rows(table)
         assert row.status == STATUS_OK and row.attempts == 1
         assert (row.prompt_tokens, row.output_tokens, row.total_tokens) == (120, 50, 170)  # thinking is output
+        assert row.thinking_tokens == 10  # ...and its share is kept apart
         assert (row.operation, row.listing_id, row.source_partner) == ("seo_copywriting", listing_id, "habita")
         assert row.duration_ms is not None
 
@@ -201,8 +202,8 @@ class TestAdapter:
         assert (row.prompt_tokens, row.output_tokens, row.total_tokens) == (None, None, None)
 
     def test_usage_from_adds_thinking_tokens_to_the_output(self):
-        assert _usage_from(_response(prompt=10, candidates=5, thoughts=7, total=22)) == (10, 12, 22)
-        assert _usage_from(_response(prompt=10, candidates=5, thoughts=None, total=None)) == (10, 5, None)
+        assert _usage_from(_response(prompt=10, candidates=5, thoughts=7, total=22)) == (10, 12, 22, 7)
+        assert _usage_from(_response(prompt=10, candidates=5, thoughts=None, total=None)) == (10, 5, None, None)
 
 
 class TestWorker:
@@ -266,6 +267,7 @@ class TestUsageEndpoint:
         with Session(table) as session:
             session.add_all([
                 AiUsageLog(operation="seo_copywriting", model="m", attempts=2, total_tokens=300, cost_eur=Decimal("0.01"),
+                           prompt_tokens=100, thinking_tokens=150,
                            created_at=usage.start_of_utc_day() + timedelta(seconds=1)),
                 AiUsageLog(operation="listing_extract", model="m", attempts=1, total_tokens=100, status=STATUS_ERROR,
                            created_at=usage.start_of_utc_day() + timedelta(seconds=2)),
@@ -278,6 +280,7 @@ class TestUsageEndpoint:
         assert response.status_code == 200
         data = response.json()["data"]
         assert (data["calls"], data["tokens"]) == (3, 400)
+        assert (data["prompt_tokens"], data["thinking_tokens"]) == (100, 150)  # where the tokens go
         assert data["limits"] == {"calls": 10, "tokens": None, "cost_eur": None}
         assert data["budget_reached"] is False and data["prices_configured"] is True
         assert data["by_operation"] == {"seo_copywriting": 2, "listing_extract": 1}

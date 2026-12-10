@@ -130,7 +130,7 @@ def _run(html: str, existing: Listing | None = None):
         mark_sold=AsyncMock(),
         unmark_sold=AsyncMock(),
     )
-    persist = AsyncMock(return_value=True)
+    persist = AsyncMock(return_value="new")
     patches = [
         patch.object(scraper_service, "_fetch_html", AsyncMock(return_value=html)),
         patch.object(scraper_service, "SoldListingRepository", sold_repo),

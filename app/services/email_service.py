@@ -68,7 +68,11 @@ async def send_job_notification(
     errors = progress.get("errors", 0)
     pages = progress.get("pages_visited", 0)
     new_count = progress.get("new_listings", 0)
-    updated_count = progress.get("updated_listings", 0)
+    changed_count = progress.get("changed_listings", 0)
+    unchanged_count = progress.get("unchanged_listings", 0)
+    reactivated_count = progress.get("reactivated_listings", 0)
+    removed_count = progress.get("removed_listings", 0)
+    removal_blocked = progress.get("removal_blocked", False)
 
     # Derived values
     success_rate = f"{int(scraped / found * 100)}% ({scraped}/{found})" if found else "—"
@@ -201,7 +205,11 @@ async def send_job_notification(
               {stat_row("Pages visited", str(pages))}
               {stat_row("Success rate", success_rate)}
               {stat_row("New listings", str(new_count))}
-              {stat_row("Updated", str(updated_count))}
+              {stat_row("Changed", str(changed_count))}
+              {stat_row("Unchanged", str(unchanged_count))}
+              {stat_row("Back online", str(reactivated_count)) if reactivated_count else ""}
+              {stat_row("Removed", str(removed_count))}
+              {stat_row("Removal", "Held back by safety limit", "#d97706") if removal_blocked else ""}
               {stat_row("Warnings", str(warnings_count), warnings_color)}
               <tr>
                 <td style="padding:10px 0;font-size:13px;color:#71717a;">Errors</td>

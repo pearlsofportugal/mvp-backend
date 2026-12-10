@@ -87,8 +87,13 @@ class ScrapeJob(Base):
             "errors": 0,
             "warnings": 0,
             "new_listings": 0,
-            "updated_listings": 0,
+            "updated_listings": 0,  # every already-stored listing visited, changed or not
+            "changed_listings": 0,
+            "unchanged_listings": 0,
+            "reactivated_listings": 0,
+            "removed_listings": 0,
             "skipped_sold": 0,
+            "removal_blocked": False,  # a safety limit stopped the automatic removal
         }
         self.logs = {
             "errors": [],

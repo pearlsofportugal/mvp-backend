@@ -62,12 +62,12 @@ def _schema(**kw) -> PropertySchema:
     return PropertySchema(**base)
 
 
-async def _persist(factory, schema) -> bool:
+async def _persist(factory, schema) -> str:
     async with factory() as db:
         assert db.get_bind().dialect.name == "postgresql"      # the branch under test
-        is_new = await scraper_service._persist_listing(db, str(uuid4()), schema, "pearls")
+        outcome = await scraper_service._persist_listing(db, str(uuid4()), schema, "pearls")
         await db.commit()
-        return is_new
+        return outcome
 
 
 async def _row(factory) -> Listing:
@@ -76,13 +76,13 @@ async def _row(factory) -> Listing:
 
 
 async def test_insert_then_rescrape_keeps_updated_at(pg):
-    assert await _persist(pg, _schema()) is True
+    assert await _persist(pg, _schema()) == "new"
     first = await _row(pg)
     assert first.content_hash and first.status == "active" and first.first_seen_at and first.last_seen_at
     assert (first.district_code, first.county_code, first.parish_code) == ("13", "1312", "131211")
     assert (first.typology, first.typology_extra, first.location_precision) == ("T2", "+1", "exact")
 
-    assert await _persist(pg, _schema()) is False
+    assert await _persist(pg, _schema()) == "unchanged"
     second = await _row(pg)
     assert second.updated_at == first.updated_at               # the Core UPDATE really bypasses onupdate
     assert second.content_hash == first.content_hash
@@ -115,7 +115,7 @@ async def test_concurrent_first_scrapes_of_the_same_url_create_one_row(pg):
     """Two workers meeting the same new URL: ON CONFLICT DO NOTHING + reload, no duplicate, no crash."""
     results = await asyncio.gather(*[_persist(pg, _schema()) for _ in range(4)], return_exceptions=True)
     assert not [r for r in results if isinstance(r, Exception)], results
-    assert results.count(True) == 1
+    assert results.count("new") == 1
     async with pg() as db:
         assert len((await db.execute(select(Listing))).scalars().all()) == 1
         assert len((await db.execute(select(MediaAsset))).scalars().all()) == 2

@@ -71,6 +71,12 @@ _FEATURE_FLAG_FIELDS = frozenset({
 # short enough that a relisted property isn't missed indefinitely.
 SOLD_URL_CACHE_TTL_DAYS = 14
 
+# What a scrape did to one listing (see _persist_listing)
+OUTCOME_NEW = "new"
+OUTCOME_CHANGED = "changed"
+OUTCOME_UNCHANGED = "unchanged"
+OUTCOME_REACTIVATED = "reactivated"
+
 
 async def recover_stale_jobs(db: AsyncSession) -> int:
     """Mark running jobs as failed if their heartbeat has gone silent.
@@ -614,15 +620,22 @@ async def _run_sitemap_scrape(
             sitemap_scraper.close()
 
 
-def _count_skipped_sold(job: ScrapeJob) -> None:
-    """Bump the job's ``skipped_sold`` counter (listings ignored because the source marks them sold/rented).
+def _bump(job: ScrapeJob, counter: str, by: int = 1) -> None:
+    """Add to one of the job's progress counters.
 
-    Counts both fresh detections and URLs skipped from the sold-URL cache, so the figure stays
-    meaningful on the runs after the first one. 404/410 pages are "gone", not counted here. The
-    callers' ``update_progress`` calls merge into the progress dict, so the counter survives them.
+    The callers' ``update_progress`` calls merge into the progress dict, so counters kept
+    this way survive them. Counted next to the write they describe, so a rolled-back
+    listing takes its count with it.
+
+    - ``changed_listings`` / ``unchanged_listings`` / ``reactivated_listings``: what happened to a
+      listing already stored (``new_listings`` is kept by the crawl loops).
+    - ``removed_listings``: active listings this run retired, for any reason (gone from the
+      site, 404/410, marked sold, URL changed).
+    - ``skipped_sold``: pages ignored because the source marks them sold/rented, whether
+      detected now or remembered from an earlier run.
     """
-    current = int((job.progress or {}).get("skipped_sold", 0) or 0)
-    job.update_progress(skipped_sold=current + 1)
+    current = int((job.progress or {}).get(counter, 0) or 0)
+    job.update_progress(**{counter: current + by})
 
 
 async def _process_listing_url(
@@ -655,7 +668,7 @@ async def _process_listing_url(
         if await SoldListingRepository.is_recently_confirmed_sold(db, link, SOLD_URL_CACHE_TTL_DAYS):
             logger.info("Skipping recently-confirmed-sold URL (cached): %s", link)
             job.add_log("info", "Listing marked as sold/reserved — skipped (cached)", link)
-            _count_skipped_sold(job)
+            _bump(job, "skipped_sold")
             job.touch_heartbeat()
             await db.commit()
             return False, False, False, False
@@ -669,6 +682,7 @@ async def _process_listing_url(
             existing = await ListingRepository.get_by_source_url(db, link)
             if existing and await ListingRepository.mark_removed(db, existing):
                 logger.info("Listing gone at source (HTTP %s) — marked removed: %s", scraper.last_status, link)
+                _bump(job, "removed_listings")
             job.add_log("info", f"Listing gone at source (HTTP {scraper.last_status}) — skipped", link)
             await SoldListingRepository.mark_sold(db, site_key, link)
             job.touch_heartbeat()
@@ -687,11 +701,12 @@ async def _process_listing_url(
             reason = raw_data.get("sold_reason") or "keyword"
             logger.info("Listing detected as sold/reserved (%s) — skipping: %s", reason, link)
             job.add_log("info", f"Listing marked as sold/reserved ({reason}) — skipped", link)
-            _count_skipped_sold(job)
+            _bump(job, "skipped_sold")
 
             existing = await ListingRepository.get_by_source_url(db, link)
             if existing and await ListingRepository.mark_removed(db, existing):
                 logger.info("Marked existing listing removed (now sold): %s", link)
+                _bump(job, "removed_listings")
 
             await SoldListingRepository.mark_sold(db, site_key, link)
 
@@ -728,11 +743,13 @@ async def _process_listing_url(
                 link,
             )
 
-        is_new = await _persist_listing(db, job_id, property_schema, site_key)
+        outcome = await _persist_listing(db, job_id, property_schema, site_key)
+        if outcome != OUTCOME_NEW:
+            _bump(job, f"{outcome}_listings")
         job.add_url("scraped", link)
         job.touch_heartbeat()
         await db.commit()
-        return True, False, False, is_new
+        return True, False, False, outcome == OUTCOME_NEW
 
     except Exception as e:
         logger.exception("Error processing listing %s", link)
@@ -765,8 +782,11 @@ async def _check_job_cancelled(db: AsyncSession, job_id: str) -> bool:
     return status == "cancelled" or cancel_requested_at is not None
 
 
-async def _persist_listing(db: AsyncSession, job_id: str, schema, site_key: str) -> bool:
-    """Persist a listing atomically, using PostgreSQL upsert when possible."""
+async def _persist_listing(db: AsyncSession, job_id: str, schema, site_key: str) -> str:
+    """Persist a listing atomically, using PostgreSQL upsert when possible.
+
+    Returns what happened: ``new``, ``changed``, ``unchanged`` or ``reactivated``.
+    """
     listing_data = schema_to_listing_dict(schema, scrape_job_id=UUID(job_id))
     source_url = listing_data.get("source_url")
 
@@ -815,7 +835,7 @@ async def _update_existing_listing(
     existing: Listing,
     schema,
     listing_data: dict[str, Any],
-) -> None:
+) -> str:
     """Apply a re-scrape to a stored listing, moving ``updated_at`` only on real change.
 
     Every visit records ``last_seen_at``/``scrape_job_id``. ``updated_at`` (which
@@ -854,7 +874,7 @@ async def _update_existing_listing(
         )
         await _replace_media_assets(db, existing.id, schema)
         logger.debug("Listing unchanged: %s", source_url)
-        return
+        return OUTCOME_UNCHANGED
 
     new_price = listing_data.get("price_amount")
     if (
@@ -889,6 +909,7 @@ async def _update_existing_listing(
     existing.scrape_job_id = UUID(job_id)
 
     await _replace_media_assets(db, existing.id, schema)
+    return OUTCOME_REACTIVATED if reactivated else OUTCOME_CHANGED
 
 
 async def _persist_listing_with_postgres_upsert(
@@ -896,7 +917,7 @@ async def _persist_listing_with_postgres_upsert(
     job_id: str,
     schema,
     listing_data: dict[str, Any],
-) -> bool:
+) -> str:
     """Persist a listing with lock-aware PostgreSQL conflict handling."""
     source_url = listing_data["source_url"]
     existing = (
@@ -920,7 +941,7 @@ async def _persist_listing_with_postgres_upsert(
         if inserted_id is not None:
             await _replace_media_assets(db, inserted_id, schema)
 
-            return True
+            return OUTCOME_NEW
 
         logger.info("Listing insert raced for %s; reloading winner", source_url)
         existing = (
@@ -934,8 +955,7 @@ async def _persist_listing_with_postgres_upsert(
     if existing is None:
         raise RuntimeError(f"Failed to resolve listing persistence target for {source_url}")
 
-    await _update_existing_listing(db, job_id, existing, schema, listing_data)
-    return False
+    return await _update_existing_listing(db, job_id, existing, schema, listing_data)
 
 
 async def _persist_listing_legacy(
@@ -943,7 +963,7 @@ async def _persist_listing_legacy(
     job_id: str,
     schema,
     listing_data: dict[str, Any],
-) -> bool:
+) -> str:
     """Fallback persistence path for non-PostgreSQL environments."""
     existing = None
     if listing_data.get("source_url"):
@@ -953,8 +973,7 @@ async def _persist_listing_legacy(
         existing = result.scalar_one_or_none()
 
     if existing:
-        await _update_existing_listing(db, job_id, existing, schema, listing_data)
-        return False
+        return await _update_existing_listing(db, job_id, existing, schema, listing_data)
 
     else:
         listing = Listing(**listing_data, content_hash=_hash_for_new(listing_data, schema))
@@ -962,7 +981,7 @@ async def _persist_listing_legacy(
         await db.flush()  # Flush necessari per obtenir l'ID abans d'afegir fitxers multimèdia
 
         await _replace_media_assets(db, listing.id, schema)
-        return True
+        return OUTCOME_NEW
 
 
 def _media_rows(schema) -> list[dict[str, Any]]:
@@ -1102,6 +1121,7 @@ async def _remove_missing_listings(
             "warning",
             f"Auto-remove skipped: only {len(discovered_urls)} URLs discovered (min: {min_discovered})",
         )
+        job.update_progress(removal_blocked=True)
         return 0
 
     superseded = await _remove_superseded_duplicates(db, job, site_key, discovered_urls, listing_id_pattern)
@@ -1129,6 +1149,8 @@ async def _remove_missing_listings(
                 f"Auto-remove skipped: {to_remove_count}/{total_active} listings would be removed "
                 f"({ratio:.0%} exceeds {max_delete_ratio:.0%} safety limit)",
             )
+            job.update_progress(removal_blocked=True)
+            _bump(job, "removed_listings", superseded)
             return superseded
 
     removed_count = await ListingRepository.mark_missing_removed(db, site_key, discovered_urls)
@@ -1143,6 +1165,7 @@ async def _remove_missing_listings(
             f"Marked {removed_count} listings removed (no longer present on site)",
         )
 
+    _bump(job, "removed_listings", removed_count + superseded)
     return removed_count + superseded
 
 

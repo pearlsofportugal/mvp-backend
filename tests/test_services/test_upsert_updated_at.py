@@ -33,10 +33,10 @@ def _schema(**kw) -> PropertySchema:
     return PropertySchema(**base)
 
 
-async def _persist(db, schema) -> bool:
-    is_new = await scraper_service._persist_listing(db, str(uuid4()), schema, "pearls")
+async def _persist(db, schema) -> str:
+    outcome = await scraper_service._persist_listing(db, str(uuid4()), schema, "pearls")
     await db.commit()
-    return is_new
+    return outcome
 
 
 async def _row(db) -> Listing:
@@ -50,12 +50,12 @@ async def _media_urls(db) -> list[str]:
 
 
 async def test_same_scrape_twice_does_not_touch_updated_at(db_session):
-    assert await _persist(db_session, _schema()) is True
+    assert await _persist(db_session, _schema()) == "new"
     first = await _row(db_session)
     updated_at, seen_at, hash_ = first.updated_at, first.last_seen_at, first.content_hash
     assert hash_ and first.first_seen_at is not None
 
-    assert await _persist(db_session, _schema()) is False
+    assert await _persist(db_session, _schema()) == "unchanged"
     second = await _row(db_session)
 
     assert second.updated_at == updated_at

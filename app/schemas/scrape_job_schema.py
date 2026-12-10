@@ -118,6 +118,19 @@ class JobProgress(BaseModel):
     listings_found: int = Field(0, ge=0, description="Number of listing URLs discovered.")
     listings_scraped: int = Field(0, ge=0, description="Number of listings successfully scraped.")
     errors: int = Field(0, ge=0, description="Number of errors encountered.")
+    warnings: int = Field(0, ge=0, description="Listing pages that could not be fetched or had no data.")
+    new_listings: int = Field(0, ge=0, description="Listings seen for the first time.")
+    # None on jobs that ran before these were recorded, which is not the same as zero.
+    changed_listings: int | None = Field(None, ge=0, description="Stored listings whose content changed.")
+    unchanged_listings: int | None = Field(None, ge=0, description="Stored listings found exactly as they were.")
+    reactivated_listings: int | None = Field(None, ge=0, description="Removed listings that came back.")
+    removed_listings: int | None = Field(
+        None, ge=0, description="Listings retired by this run: gone from the site, sold, or URL changed."
+    )
+    skipped_sold: int | None = Field(None, ge=0, description="Pages ignored because the source marks them sold/rented.")
+    removal_blocked: bool | None = Field(
+        None, description="True when a safety limit stopped the automatic removal of missing listings."
+    )
 
 
 # ---------------------------------------------------------------------------

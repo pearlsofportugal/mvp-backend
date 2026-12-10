@@ -24,6 +24,7 @@ from sqlalchemy import select
 from app.core.exceptions import AIBudgetExceededError, EnrichmentError
 from app.core.lifecycle import STATUS_ACTIVE
 from app.core.logging import get_logger
+from app.core.run_lock import single_run
 from app.models.listing_model import Listing
 from app.schemas.ai_enrichment_schema import _ALL_LOCALES, ListingTranslationRequest
 from app.services.ai_enrichment_service import enrich_listing_translations
@@ -147,6 +148,22 @@ async def run(
     return counts
 
 
+RUN_LOCK_NAME = "enrich_worker"
+
+
+async def run_locked(
+    partners: Sequence[str], locales: list[str], force: bool, concurrency: int, limit: int,
+    include_stale: bool = False,
+) -> dict[str, int] | None:
+    """``run`` guarded so two executions (a scheduled one overlapping a manual or a slow one) never work
+    on the same listings at once. Returns None when another run holds the lock."""
+    async with single_run(RUN_LOCK_NAME) as acquired:
+        if not acquired:
+            print("another enrich_worker run is in progress; nothing to do", flush=True)
+            return None
+        return await run(partners, locales, force, concurrency, limit, include_stale=include_stale)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the AI SEO enrichment over pending listings")
     parser.add_argument("--partner", default="", help="comma-separated source partners (default: all)")
@@ -161,8 +178,10 @@ def main() -> None:
 
     partners = [p.strip() for p in args.partner.split(",") if p.strip()]
     locales = [loc.strip() for loc in args.locales.split(",") if loc.strip()]
-    counts = asyncio.run(run(partners, locales, args.force, max(1, args.concurrency), args.limit,
-                             include_stale=not args.skip_stale))
+    counts = asyncio.run(run_locked(partners, locales, args.force, max(1, args.concurrency), args.limit,
+                                    include_stale=not args.skip_stale))
+    if counts is None:
+        return  # another run is already working: a clean exit, not a failure
     print(f"done: {counts}", flush=True)
     if counts["failed"] and not counts["enriched"]:
         sys.exit(1)  # nothing worked: let Cloud Run mark the execution as failed

@@ -2,6 +2,7 @@
 /api/v1/listings"""
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,6 +12,7 @@ from app.core.vocabularies import PROPERTY_TYPES, valid_typologies
 from app.api.deps import get_db, listing_filter_params
 from app.api.responses import ERROR_RESPONSES, ok
 from app.schemas.base_schema import ApiResponse
+from app.schemas.listing_change_schema import ListingChangeRead
 from app.schemas.listing_schema import (
     DuplicatesResponse,
     ListingCreate,
@@ -21,6 +23,7 @@ from app.schemas.listing_schema import (
     PaginatedResponse,
 )
 from app.schemas.listing_search_schema import ListingSearchResponse
+from app.services.listing_change_service import list_changes
 from app.services.listing_service import MAX_DETAIL_PAGE_SIZE, SORT_FIELDS, ListingService
 
 router = APIRouter()
@@ -140,6 +143,37 @@ async def detect_duplicates(
     """Detect duplicate listings by source_url."""
     duplicates, meta = await ListingService.get_duplicates(db, page, page_size)
     return ok(duplicates, "Duplicates detected successfully", request, meta=meta)
+
+
+@router.get(
+    "/changes",
+    response_model=ApiResponse[list[ListingChangeRead]],
+    responses=ERROR_RESPONSES,
+    operation_id="list_listing_changes",
+)
+async def list_listing_changes(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    since: datetime | None = Query(None, description="Only changes recorded after this moment (ISO 8601)."),
+    scrape_job_id: UUID | None = Query(None, description="Only what one scrape run did."),
+    listing_id: UUID | None = Query(None, description="The history of one listing."),
+    source_partner: str | None = Query(None),
+    change_type: Literal["new", "changed", "reactivated", "removed"] | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """Listings that scrapes added, changed, brought back or removed, newest first."""
+    changes, meta = await list_changes(
+        db,
+        since=since,
+        scrape_job_id=scrape_job_id,
+        listing_id=listing_id,
+        source_partner=source_partner,
+        change_type=change_type,
+        page=page,
+        page_size=page_size,
+    )
+    return ok(changes, "Listing changes listed successfully", request, meta=meta)
 
 
 # ════════════════════════════════════════════════════════════════

@@ -9,6 +9,7 @@ from app.models.site_config_model import SiteConfig
 from app.models.field_mapping_model import FieldMapping, CharacterMapping
 from app.models.sold_listing_model import SoldListingUrl
 from app.models.ai_usage_model import AiUsageLog
+from app.models.listing_change_model import ListingChange
 
 __all__ = [
     "Listing",
@@ -22,4 +23,5 @@ __all__ = [
     "CharacterMapping",
     "SoldListingUrl",
     "AiUsageLog",
+    "ListingChange",
 ]

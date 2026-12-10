@@ -28,6 +28,13 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import settings
 from app.core.lifecycle import GONE_STATUSES, STATUS_ACTIVE, STATUS_REMOVED
+from app.models.listing_change_model import (
+    CHANGE_NEW,
+    REASON_GONE,
+    REASON_SOLD,
+    REASON_URL_CHANGED,
+    ListingChange,
+)
 from app.core.logging import get_logger, set_correlation_id
 from app.crawler.confidence import calculate_confidence, log_low_confidence_scores
 from app.database import async_session_factory, engine
@@ -50,6 +57,7 @@ from app.services.mapper_service import (
 from app.services.parser_service import parse_listing_links, parse_listing_page, parse_next_page
 from app.utils.site_selectors import effective_selectors
 from app.utils.content_hash import CONTENT_FIELDS, compute_content_hash
+from app.utils.listing_diff import diff_content
 from app.services.sitemap_service import fetch_sitemap_urls
 from app.services.scrape_job_event_service import record_event
 
@@ -680,7 +688,9 @@ async def _process_listing_url(
             # listing (if any) instead of treating this as a fetch failure, and
             # remember the URL so the next crawls don't pay to re-fetch it.
             existing = await ListingRepository.get_by_source_url(db, link)
-            if existing and await ListingRepository.mark_removed(db, existing):
+            if existing and await ListingRepository.mark_removed(
+                db, existing, reason=REASON_GONE, scrape_job_id=UUID(job_id)
+            ):
                 logger.info("Listing gone at source (HTTP %s) — marked removed: %s", scraper.last_status, link)
                 _bump(job, "removed_listings")
             job.add_log("info", f"Listing gone at source (HTTP {scraper.last_status}) — skipped", link)
@@ -704,7 +714,9 @@ async def _process_listing_url(
             _bump(job, "skipped_sold")
 
             existing = await ListingRepository.get_by_source_url(db, link)
-            if existing and await ListingRepository.mark_removed(db, existing):
+            if existing and await ListingRepository.mark_removed(
+                db, existing, reason=REASON_SOLD, scrape_job_id=UUID(job_id)
+            ):
                 logger.info("Marked existing listing removed (now sold): %s", link)
                 _bump(job, "removed_listings")
 
@@ -802,6 +814,15 @@ async def _persist_listing(db: AsyncSession, job_id: str, schema, site_key: str)
     return await _persist_listing_legacy(db, job_id, schema, listing_data)
 
 
+def _record_new(db: AsyncSession, job_id: str, listing_id: UUID, listing_data: dict[str, Any]) -> None:
+    db.add(ListingChange(
+        listing_id=listing_id,
+        source_partner=listing_data.get("source_partner"),
+        scrape_job_id=UUID(job_id),
+        change_type=CHANGE_NEW,
+    ))
+
+
 def _hash_for_new(listing_data: dict[str, Any], schema) -> str:
     return compute_content_hash(listing_data, [str(m.url) for m in (getattr(schema, "media", None) or [])])
 
@@ -852,10 +873,8 @@ async def _update_existing_listing(
     # content_hash: other writers (PATCH, AI enrichment, rows predating the
     # column) change content without refreshing it, and trusting a stale hash
     # would hide a scrape that reverts their edit. One small SELECT per visit.
-    old_hash = compute_content_hash(
-        {f: getattr(existing, f) for f in CONTENT_FIELDS},
-        await _stored_media_urls(db, existing.id),
-    )
+    old_media_urls = await _stored_media_urls(db, existing.id)
+    old_hash = compute_content_hash({f: getattr(existing, f) for f in CONTENT_FIELDS}, old_media_urls)
     reactivated = existing.status != STATUS_ACTIVE
 
     if new_hash == old_hash and not reactivated:
@@ -875,6 +894,11 @@ async def _update_existing_listing(
         await _replace_media_assets(db, existing.id, schema)
         logger.debug("Listing unchanged: %s", source_url)
         return OUTCOME_UNCHANGED
+
+    # Taken before the row is overwritten below.
+    changes = diff_content(
+        {f: getattr(existing, f) for f in CONTENT_FIELDS}, merged, old_media_urls, new_media_urls
+    )
 
     new_price = listing_data.get("price_amount")
     if (
@@ -909,7 +933,15 @@ async def _update_existing_listing(
     existing.scrape_job_id = UUID(job_id)
 
     await _replace_media_assets(db, existing.id, schema)
-    return OUTCOME_REACTIVATED if reactivated else OUTCOME_CHANGED
+    outcome = OUTCOME_REACTIVATED if reactivated else OUTCOME_CHANGED
+    db.add(ListingChange(
+        listing_id=existing.id,
+        source_partner=existing.source_partner,
+        scrape_job_id=UUID(job_id),
+        change_type=outcome,
+        changes=changes or None,
+    ))
+    return outcome
 
 
 async def _persist_listing_with_postgres_upsert(
@@ -940,6 +972,7 @@ async def _persist_listing_with_postgres_upsert(
 
         if inserted_id is not None:
             await _replace_media_assets(db, inserted_id, schema)
+            _record_new(db, job_id, inserted_id, listing_data)
 
             return OUTCOME_NEW
 
@@ -981,6 +1014,7 @@ async def _persist_listing_legacy(
         await db.flush()  # Flush necessari per obtenir l'ID abans d'afegir fitxers multimèdia
 
         await _replace_media_assets(db, listing.id, schema)
+        _record_new(db, job_id, listing.id, listing_data)
         return OUTCOME_NEW
 
 
@@ -1084,6 +1118,7 @@ async def _remove_superseded_duplicates(
         .values(status=STATUS_REMOVED, removed_at=datetime.now(timezone.utc))
         .execution_options(synchronize_session=False)
     )
+    ListingRepository.record_removals(db, stale_ids, site_key, reason=REASON_URL_CHANGED, scrape_job_id=job.id)
     logger.info("Job %s: removed %d duplicate listings (URL changed) for partner '%s'", job.id, len(stale_ids), site_key)
     job.add_log("info", f"Marked {len(stale_ids)} duplicate listings removed (same property id, URL changed)")
     return len(stale_ids)
@@ -1153,7 +1188,9 @@ async def _remove_missing_listings(
             _bump(job, "removed_listings", superseded)
             return superseded
 
-    removed_count = await ListingRepository.mark_missing_removed(db, site_key, discovered_urls)
+    removed_count = await ListingRepository.mark_missing_removed(
+        db, site_key, discovered_urls, scrape_job_id=job.id
+    )
 
     if removed_count:
         logger.info(

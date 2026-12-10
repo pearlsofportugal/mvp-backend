@@ -1,6 +1,6 @@
 """Per-site ``sold_marker_selector``: listings flagged sold/rented by a badge element are ignored."""
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -124,6 +124,7 @@ def _run(html: str, existing: Listing | None = None):
     """Run ``_process_listing_url`` for one page with the DB layer stubbed out."""
     job = _job()
     db = AsyncMock()
+    db.add = MagicMock()  # Session.add is synchronous
     scraper = SimpleNamespace(last_status=200)
     sold_repo = SimpleNamespace(
         is_recently_confirmed_sold=AsyncMock(return_value=False),

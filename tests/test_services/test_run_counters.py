@@ -90,13 +90,16 @@ def _single_page(existing: Listing, html: str | None, last_status: int, raw: dic
         is_recently_confirmed_sold=AsyncMock(return_value=False), mark_sold=AsyncMock(), unmark_sold=AsyncMock()
     )
 
+    db = AsyncMock()
+    db.add = MagicMock()  # Session.add is synchronous
+
     async def run():
         with patch.object(scraper_service, "_fetch_html", AsyncMock(return_value=html)), \
                 patch.object(scraper_service, "SoldListingRepository", sold_repo), \
                 patch.object(scraper_service.ListingRepository, "get_by_source_url", AsyncMock(return_value=existing)), \
                 patch.object(scraper_service, "parse_listing_page", lambda *a: raw):
             await scraper_service._process_listing_url(
-                AsyncMock(), job, "00000000-0000-0000-0000-000000000001", SITE,
+                db, job, "00000000-0000-0000-0000-000000000001", SITE,
                 SimpleNamespace(last_status=last_status), URLS[0], {}, "direct",
             )
         return job

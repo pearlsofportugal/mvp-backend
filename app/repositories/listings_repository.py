@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 
 from app.core.lifecycle import STATUS_ACTIVE, STATUS_REMOVED
+from app.models.listing_change_model import (
+    CHANGE_REMOVED,
+    REASON_MISSING,
+    ListingChange,
+)
 from app.models.listing_model import Listing
 from app.models.media_model import MediaAsset
 from app.models.price_history_model import PriceHistory
@@ -34,7 +39,9 @@ class ListingRepository:
         return result.scalar_one_or_none()
 
     @staticmethod
-    async def mark_removed(db: AsyncSession, listing: Listing) -> bool:
+    async def mark_removed(
+        db: AsyncSession, listing: Listing, *, reason: str = REASON_MISSING, scrape_job_id: UUID | None = None
+    ) -> bool:
         """Soft-delete: flag the listing as gone from the source. Returns True if it changed.
 
         Bumps ``updated_at`` (via the column's ``onupdate``) on purpose, so sync
@@ -44,10 +51,30 @@ class ListingRepository:
             return False
         listing.status = STATUS_REMOVED
         listing.removed_at = datetime.now(timezone.utc)
+        ListingRepository.record_removals(
+            db, [listing.id], listing.source_partner, reason=reason, scrape_job_id=scrape_job_id
+        )
         return True
 
     @staticmethod
-    async def mark_missing_removed(db: AsyncSession, source_partner: str, seen_urls: set[str]) -> int:
+    def record_removals(
+        db: AsyncSession, listing_ids: list[UUID], source_partner: str, *, reason: str,
+        scrape_job_id: UUID | None = None,
+    ) -> None:
+        """Add the history entry for listings that have just been marked removed."""
+        for listing_id in listing_ids:
+            db.add(ListingChange(
+                listing_id=listing_id,
+                source_partner=source_partner,
+                scrape_job_id=scrape_job_id,
+                change_type=CHANGE_REMOVED,
+                changes={"reason": reason},
+            ))
+
+    @staticmethod
+    async def mark_missing_removed(
+        db: AsyncSession, source_partner: str, seen_urls: set[str], *, scrape_job_id: UUID | None = None
+    ) -> int:
         """Soft-delete this partner's active listings whose URL was not seen in the crawl."""
         result = await db.execute(
             update(Listing)
@@ -60,7 +87,11 @@ class ListingRepository:
             .execution_options(synchronize_session=False)
             .returning(Listing.id)
         )
-        return len(result.scalars().all())
+        removed_ids = list(result.scalars().all())
+        ListingRepository.record_removals(
+            db, removed_ids, source_partner, reason=REASON_MISSING, scrape_job_id=scrape_job_id
+        )
+        return len(removed_ids)
 
     @staticmethod
     async def count_listings(db: AsyncSession, filters: dict) -> int:

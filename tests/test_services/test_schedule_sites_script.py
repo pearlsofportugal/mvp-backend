@@ -46,3 +46,15 @@ def test_scheduler_command_targets_the_trigger_and_hides_the_key():
 def test_updating_an_existing_job_replaces_headers_with_update_headers():
     args = mod.scheduler_args("update", "t2mais1", "https://api.example.run.app", "k", "proj", "europe-west1")
     assert "--update-headers" in args and "--headers" not in args
+
+
+def test_feed_partners_sync_daily_not_weekly():
+    assert mod.cron_for("d31") == "30 3 * * *"          # every day 03:30 Lisbon
+    assert mod.job_name("d31") == "daily-d31"
+    assert mod.job_name("realkey") == "weekly-realkey"
+    assert not set(mod.DAILY) & set(mod.SLOTS)
+
+    args = mod.scheduler_args("create", "d31", "https://api.example.run.app", "k", "proj", "europe-west1")
+    assert args[:5] == ["scheduler", "jobs", "create", "http", "daily-d31"]
+    assert "30 3 * * *" in args
+    assert "https://api.example.run.app/api/v1/jobs/trigger/d31" in args

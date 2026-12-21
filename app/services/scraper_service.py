@@ -59,6 +59,7 @@ from app.utils.site_selectors import effective_selectors
 from app.utils.content_hash import CONTENT_FIELDS, compute_content_hash
 from app.utils.listing_diff import diff_content
 from app.services.sitemap_service import fetch_sitemap_urls
+from app.services.feed_service import FeedError, parse_kyero_feed, select_districts
 from app.services.scrape_job_event_service import record_event
 
 logger = get_logger(__name__)
@@ -300,6 +301,18 @@ async def _run_scrape_async(
                 full_selectors=full_selectors,
                 extraction_mode=extraction_mode,
                 link_pattern=link_pattern,
+                scraper=scraper,
+            )
+            return
+        # ── Feed mode ───────────────────────────────────────────────────────
+        if pagination_type == "feed":
+            await _run_feed_scrape(
+                db=db,
+                job=job,
+                job_id=job_id,
+                site_key=site_key,
+                feed_url=start_url,
+                selectors=selectors,
                 scraper=scraper,
             )
             return
@@ -626,6 +639,142 @@ async def _run_sitemap_scrape(
     finally:
         if owned_sitemap_scraper:
             sitemap_scraper.close()
+
+
+async def _run_feed_scrape(
+    db: AsyncSession,
+    job: ScrapeJob,
+    job_id: str,
+    site_key: str,
+    feed_url: str,
+    selectors: dict[str, Any],
+    scraper: "EthicalScraper | PlaywrightScraper",
+) -> None:
+    """Download a partner's XML feed (Kyero v3) and persist every listing in it. Nothing is crawled.
+
+    Listings the feed no longer contains are soft-deleted afterwards, which is how a sold or
+    withdrawn property leaves the marketplace. Entries outside ``selectors["feed_district_codes"]``
+    and entries whose headline says reserved/sold are skipped, so they never enter and any copy
+    already stored is retired. A feed that cannot be read, or that yields nothing, fails the job
+    without touching what is stored.
+    """
+    logger.info("Feed mode — fetching: %s", feed_url)
+    owned_scraper = not isinstance(scraper, EthicalScraper)
+    feed_scraper: EthicalScraper = (
+        scraper  # type: ignore[assignment]
+        if isinstance(scraper, EthicalScraper)
+        else EthicalScraper(user_agent=settings.default_user_agent, extra_headers=scraper.extra_headers)
+    )
+    try:
+        try:
+            response = await asyncio.to_thread(feed_scraper.get, feed_url)
+            if not response:
+                raise FeedError("download failed (blocked by robots.txt, rate limit or HTTP error)")
+            entries = parse_kyero_feed(response.content)
+        except FeedError as exc:
+            logger.error("Feed %s unusable: %s", feed_url, exc)
+            await _fail_job(db, job, f"Feed fetch failed: {exc}")
+            return
+
+        in_scope, outside = select_districts(entries, selectors.get("feed_district_codes") or [])
+        if outside:
+            job.add_log("info", f"{outside} feed listing(s) outside the configured districts were ignored")
+        if not in_scope:
+            await _fail_job(db, job, f"Feed has no usable listings ({len(entries)} read, {outside} outside the districts)")
+            return
+
+        job.update_progress(pages_visited=1, listings_found=len(in_scope), listings_scraped=0, errors=0)
+        job.touch_heartbeat()
+        await db.commit()
+
+        listings_scraped = errors = warnings = new_count = updated_count = 0
+        discovered: set[str] = set()
+        job_cancelled = False
+        for entry in in_scope:
+            if await _check_job_cancelled(db, job_id):
+                logger.info("Job %s was cancelled", job_id)
+                job_cancelled = True
+                break
+            link = entry.get("url") or ""
+            if not link:
+                warnings += 1
+                job.add_log("warning", f"Feed entry {entry.get('property_id')} has no URL — skipped")
+                continue
+            job.add_url("found", link)
+
+            if entry.get("is_sold"):
+                # Reserved / sold: never enters, and any copy already stored is retired now so the
+                # history records the right reason (it also stays out of `discovered`).
+                job.add_log("info", "Listing marked as reserved/sold in the feed — skipped", link)
+                _bump(job, "skipped_sold")
+                existing = await ListingRepository.get_by_source_url(db, link)
+                if existing and await ListingRepository.mark_removed(
+                    db, existing, reason=REASON_SOLD, scrape_job_id=UUID(job_id)
+                ):
+                    _bump(job, "removed_listings")
+                job.touch_heartbeat()
+                await db.commit()
+                continue
+            discovered.add(link)  # present in the feed even if processing it fails below
+
+            try:
+                property_schema = normalize_partner_payload(entry, site_key)
+                if is_junk_listing(property_schema):
+                    warnings += 1
+                    job.add_log("warning", "Feed entry has no real title/type/price — skipped", link)
+                    continue
+                outcome = await _persist_listing(db, job_id, property_schema, site_key)
+                if outcome != OUTCOME_NEW:
+                    _bump(job, f"{outcome}_listings")
+                job.add_url("scraped", link)
+                listings_scraped += 1
+                new_count += int(outcome == OUTCOME_NEW)
+                updated_count += int(outcome != OUTCOME_NEW)
+            except Exception as exc:
+                logger.exception("Error processing feed entry %s", link)
+                await db.rollback()
+                await db.refresh(job)
+                errors += 1
+                job.add_url("failed", link)
+                job.add_log("error", f"Error processing feed entry: {type(exc).__name__}: {exc}", link)
+            job.update_progress(
+                pages_visited=1,
+                listings_found=len(in_scope),
+                listings_scraped=listings_scraped,
+                errors=errors,
+                warnings=warnings,
+                new_listings=new_count,
+                updated_listings=updated_count,
+            )
+            job.touch_heartbeat()
+            await db.commit()
+
+        deleted_count = 0
+        if job_cancelled:
+            job.add_log("info", "Auto-delete skipped: job was cancelled before the feed was processed")
+        else:
+            deleted_count = await _remove_missing_listings(
+                db=db,
+                job=job,
+                site_key=site_key,
+                discovered_urls=discovered,
+                min_discovered=int(selectors.get("feed_min_listings") or 10),
+            )
+        job.update_progress(
+            pages_visited=1,
+            listings_found=len(in_scope),
+            listings_scraped=listings_scraped,
+            errors=errors,
+            warnings=warnings,
+            new_listings=new_count,
+            updated_listings=updated_count,
+            deleted_listings=deleted_count,
+        )
+        await db.commit()
+        await _complete_job(db, job)
+    finally:
+        if owned_scraper:
+            feed_scraper.close()
 
 
 def _bump(job: ScrapeJob, counter: str, by: int = 1) -> None:

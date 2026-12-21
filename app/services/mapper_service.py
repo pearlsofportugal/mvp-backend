@@ -1150,6 +1150,41 @@ def normalize_bassolioporto_payload(raw: dict[str, Any]) -> PropertySchema:
 
 
 # ═══════════════════════════════════════════════════════════
+# Kyero feed partners (see feed_service.kyero_property_to_raw)
+# ═══════════════════════════════════════════════════════════
+
+def normalize_kyero_payload(raw: dict[str, Any], source_partner: str) -> PropertySchema:
+    """Normalize a Kyero feed entry into the canonical PropertySchema.
+
+    Shared by every partner that publishes a Kyero XML feed. The feed has no useful area,
+    no parish and usually no coordinates, so those stay empty unless the source states them.
+    """
+    return _build_base_schema(
+        raw,
+        source_partner=source_partner,
+        business_type=_infer_business_type(raw),
+        property_type=raw.get("property_type"),
+        partner_id=raw.get("property_id"),
+        address=Address(
+            country="Portugal",
+            region=_truncate_text(raw.get("district"), 100),
+            city=_truncate_text(raw.get("county"), 100),
+            area=_truncate_text(raw.get("parish"), 100),
+            full_address=_truncate_text(raw.get("location"), 500) or None,
+        ),
+        area_useful=None,
+        area_gross=parse_area(raw.get("gross_area")),
+        area_land=parse_area(raw.get("land_area")),
+    )
+
+
+@partner_normalizer("d31")
+def normalize_d31_payload(raw: dict[str, Any]) -> PropertySchema:
+    """Normalize a D31 (Madeira, Kyero feed) entry into canonical PropertySchema."""
+    return normalize_kyero_payload(raw, "d31")
+
+
+# ═══════════════════════════════════════════════════════════
 # Imo Atlântico Normalizer
 # ═══════════════════════════════════════════════════════════
 

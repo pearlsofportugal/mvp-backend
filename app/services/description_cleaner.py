@@ -32,7 +32,19 @@ _BOILERPLATE_SENTENCES = (
 )
 
 # source_partner -> extra sentence patterns for that partner's own boilerplate.
-PARTNER_BOILERPLATE: dict[str, tuple[re.Pattern[str], ...]] = {}
+PARTNER_BOILERPLATE: dict[str, tuple[re.Pattern[str], ...]] = {
+    # D31 (Madeira): every description ends with a contact block and a pitch to other agents.
+    # The agency and its AMI licence are shown from the partner profile, not from the text.
+    "d31": (
+        re.compile(r"parceria[^.]{0,40}50\s?%\s?-\s?50\s?%", re.IGNORECASE),  # the pitch to other agents
+        re.compile(r"^\s*Sousa\s*$"),
+        re.compile(r"^\s*you\s?tube\s*:?\s*$", re.IGNORECASE),  # the heading left behind by a removed video link
+        re.compile(r"(?<!\d)(?:\+?351\s?)?9[1236]\d[\s.]?\d{3}[\s.]?\d{3}(?!\d)"),  # a Portuguese mobile number
+        re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"),  # an e-mail address
+        re.compile(r"\bd31\.pt\b", re.IGNORECASE),
+        re.compile(r"https?://(?:www\.)?(?:google\.com/maps|maps\.app\.goo\.gl|youtube\.com|youtu\.be)\S*", re.IGNORECASE),
+    ),
+}
 
 # ── formatting repairs ────────────────────────────────────────────────────
 

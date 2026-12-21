@@ -49,7 +49,7 @@ def _validate_no_ssrf(raw: str) -> str:
 
 
 ExtractionMode = Literal["section", "direct"]
-PaginationType = Literal["html_next", "query_param", "incremental_path", "sitemap"]
+PaginationType = Literal["html_next", "query_param", "incremental_path", "sitemap", "feed"]
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +83,7 @@ class SiteConfigBase(BaseModel):
             "'section' parses name/value pairs from structured sections."
         ),
     )
-    pagination_type: Literal["html_next", "query_param", "incremental_path", "sitemap"] = Field(
+    pagination_type: Literal["html_next", "query_param", "incremental_path", "sitemap", "feed"] = Field(
         "html_next",
         description="Pagination strategy used to move across result pages.",
     )

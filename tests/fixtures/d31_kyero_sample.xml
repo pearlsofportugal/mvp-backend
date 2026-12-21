@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root>
+  <kyero>
+    <feed_version>3</feed_version>
+  </kyero>
+  <!-- 1. apartment for sale: long headline, plot repeats the built area, coordinates only in a Maps link -->
+  <property>
+    <id>101</id>
+    <date>2026-12-19 09:21:52</date>
+    <ref>AU_AF_06</ref>
+    <price>390000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>apartment</type>
+    <town>Funchal</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>2</beds>
+    <baths>2</baths>
+    <pool>0</pool>
+    <surface_area><built>95</built><plot>95</plot></surface_area>
+    <energy_rating><consumption>A</consumption><emissions>X</emissions></energy_rating>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=101</pt></url>
+    <video_url>https://www.youtube.com/watch?v=abc</video_url>
+    <desc>
+      <pt>Apartamento T2 no Monumental Premium, um empreendimento exclusivo de 13 apartamentos na zona Monumental
+Cozinha equipada, varanda e lugar de garagem.
+O imóvel é vendido mobilado.
+Google Maps: https://www.google.com/maps?q=32.637546%2C-16.946658
+D31 AMI 23602
+Se você é um consultor imobiliário, não hesite em entrar em contacto connosco para uma parceria de 50%-50%.
+Sousa
+967 924 403
+https://www.d31.pt</pt>
+      <en>Two-bedroom apartment in the Monumental Premium development.</en>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/101/a.jpg</url></image>
+      <image id="2"><url>https://d31.pt/imoveis/fotos/101/b.jpg</url></image>
+      <image id="3"><url>https://d31.pt/imoveis/fotos/101/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 2. plot: no title, no rooms, energy not applicable -->
+  <property>
+    <id>102</id>
+    <date>2026-12-18 10:00:00</date>
+    <ref>AU_AL_485</ref>
+    <price>180000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>plot</type>
+    <town>Ribeira Brava</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>0</beds>
+    <baths>0</baths>
+    <pool>0</pool>
+    <surface_area><built>0</built><plot>1951</plot></surface_area>
+    <energy_rating><consumption>X</consumption><emissions>X</emissions></energy_rating>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=102</pt></url>
+    <desc>
+      <pt>Excelente localização em Tabua, Madeira.
+Terreno urbano com acesso pela estrada principal.
+Localização: https://maps.app.goo.gl/nDm8Pwdfs1dfZZgW9
+Certificado energético: Isento
+YouTube
+https://www.youtube.com/@D31imo
+Sousa 967 924 403.</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/102/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 3. villa for rent, with pool -->
+  <property>
+    <id>103</id>
+    <date>2026-12-17 10:00:00</date>
+    <ref>AU_AL_388</ref>
+    <price>3500</price>
+    <currency>EUR</currency>
+    <price_freq>month</price_freq>
+    <type>villa</type>
+    <town>Funchal</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>4</beds>
+    <baths>3</baths>
+    <pool>1</pool>
+    <surface_area><built>220</built><plot>600</plot></surface_area>
+    <energy_rating><consumption>C</consumption><emissions>X</emissions></energy_rating>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=103</pt></url>
+    <desc>
+      <pt>Exclusiva Moradia T4 Remodelada com Piscina e Vista Mar no Funchal
+Moradia isolada com jardim, na freguesia do Monte, no Funchal.</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/103/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 4. villa with price 0 (on request) -->
+  <property>
+    <id>104</id>
+    <date>2026-12-16 10:00:00</date>
+    <ref>AU_AL_4</ref>
+    <price>0</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>villa</type>
+    <town>São Vicente</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>3</beds>
+    <baths>0</baths>
+    <pool>0</pool>
+    <surface_area><built>180</built><plot>400</plot></surface_area>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=104</pt></url>
+    <desc>
+      <pt>Moradia T3 Vista Mar de frente para o mar</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/104/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 5. outside Madeira -->
+  <property>
+    <id>105</id>
+    <date>2026-12-15 10:00:00</date>
+    <ref>au_sr_01</ref>
+    <price>390000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>apartment</type>
+    <town>Sintra</town>
+    <province>Lisboa</province>
+    <country>Portugal</country>
+    <beds>3</beds>
+    <baths>2</baths>
+    <pool>0</pool>
+    <surface_area><built>120</built><plot>120</plot></surface_area>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=105</pt></url>
+    <desc>
+      <pt>A D31 apresenta, em regime de exclusividade, este amplo apartamento T3 em Sintra.</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/105/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 6. reserved: the headline says so -->
+  <property>
+    <id>106</id>
+    <date>2026-12-14 10:00:00</date>
+    <ref>AU_AL_600</ref>
+    <price>250000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>apartment</type>
+    <town>Santana</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>1</beds>
+    <baths>1</baths>
+    <pool>0</pool>
+    <surface_area><built>60</built><plot>60</plot></surface_area>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=106</pt></url>
+    <desc>
+      <pt>RESERVADO - Apartamento T1 em Santana
+Apartamento renovado, perto do centro.</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/106/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 7. "vendido mobilado" in the body is not a reserved flag -->
+  <property>
+    <id>107</id>
+    <date>2026-12-13 10:00:00</date>
+    <ref>AU_AL_351_N</ref>
+    <price>420000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>apartment</type>
+    <town>Calheta</town>
+    <province>Ilha da Madeira</province>
+    <country>Portugal</country>
+    <beds>2</beds>
+    <baths>2</baths>
+    <pool>0</pool>
+    <surface_area><built>110</built><plot>110</plot></surface_area>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=107</pt></url>
+    <desc>
+      <pt>Apresentamos este apartamento T2+1 inserido no empreendimento Ornelas Legacy, na Calheta.
+O imóvel é vendido mobilado.</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/107/a.jpg</url></image>
+    </images>
+  </property>
+  <!-- 8. Porto Santo (district 32) -->
+  <property>
+    <id>108</id>
+    <date>2026-12-12 10:00:00</date>
+    <ref>AU_AL_356</ref>
+    <price>210000</price>
+    <currency>EUR</currency>
+    <price_freq>sale</price_freq>
+    <type>apartment</type>
+    <town>Porto Santo</town>
+    <province>Ilha de Porto Santo</province>
+    <country>Portugal</country>
+    <beds>1</beds>
+    <baths>1</baths>
+    <pool>0</pool>
+    <surface_area><built>55</built><plot>55</plot></surface_area>
+    <url><pt>https://d31.pt/imoveis/detalhe.php?id=108</pt></url>
+    <desc>
+      <pt>Apartamento T1 a 200 metros da praia, no Porto Santo</pt>
+    </desc>
+    <images>
+      <image id="1"><url>https://d31.pt/imoveis/fotos/108/a.jpg</url></image>
+    </images>
+  </property>
+</root>

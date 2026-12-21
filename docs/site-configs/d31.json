@@ -1,0 +1,17 @@
+{
+  "key": "d31",
+  "name": "D31",
+  "base_url": "https://d31.pt",
+  "extraction_mode": "direct",
+  "pagination_type": "feed",
+  "use_js_render": false,
+  "schedule_start_url": "https://d31.pt/feeds/pearlsofportugal.xml",
+  "selectors": {
+    "feed_format": "kyero",
+    "feed_district_codes": ["31", "32"],
+    "feed_min_listings": 10
+  },
+  "legal_name": "AUGE MÁGICO UNIPESSOAL LDA",
+  "ami_licence": "23602",
+  "website": "https://d31.pt"
+}

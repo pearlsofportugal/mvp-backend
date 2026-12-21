@@ -1,4 +1,4 @@
-"""Weekly, staggered Cloud Scheduler job per site (`weekly-<site>`), calling the trigger endpoint.
+"""Weekly, staggered Cloud Scheduler job per site (`weekly-<site>`; feed partners: `daily-<site>`), calling the trigger endpoint.
 
 Each job does `POST <backend>/api/v1/jobs/trigger/<site>` (header X-API-Key); the API creates the
 scrape job and dispatches it (to the Cloud Run Job once JOB_DISPATCH_MODE=cloud_tasks).
@@ -64,13 +64,27 @@ SLOTS: dict[str, tuple[tuple[int, int, int], str]] = {
 }
 
 
+# Feed partners publish a fresh file every day, and their agreements require retiring withdrawn listings
+# within days (D31: 5 working days), so they sync daily. Site key -> "HH:MM" Europe/Lisbon.
+DAILY: dict[str, str] = {
+    "d31": "03:30",
+}
+
+
 def slot_datetime(day: tuple[int, int, int], hhmm: str) -> datetime:
     hour, minute = (int(x) for x in hhmm.split(":"))
     return datetime(*day, hour, minute, tzinfo=ZoneInfo(TZ)).astimezone(timezone.utc)
 
 
 def cron_for(site_key: str) -> str:
+    if site_key in DAILY:
+        hour, minute = (int(x) for x in DAILY[site_key].split(":"))
+        return f"{minute} {hour} * * *"
     return _to_cron(WEEKLY_MINUTES, slot_datetime(*SLOTS[site_key]), TZ)
+
+
+def job_name(site_key: str) -> str:
+    return f"{'daily-' if site_key in DAILY else JOB_PREFIX}{site_key}"
 
 
 def start_url_for(site: dict) -> str:
@@ -83,9 +97,9 @@ def start_url_for(site: dict) -> str:
 
 
 def scheduler_args(verb: str, site_key: str, backend_url: str, api_key: str, project: str, location: str) -> list[str]:
-    """gcloud arguments to create/update the weekly job of a site (verb: 'create' or 'update')."""
+    """gcloud arguments to create/update the scheduler job of a site (verb: 'create' or 'update')."""
     return [
-        "scheduler", "jobs", verb, "http", f"{JOB_PREFIX}{site_key}",
+        "scheduler", "jobs", verb, "http", job_name(site_key),
         "--project", project, "--location", location,
         "--schedule", cron_for(site_key), "--time-zone", TZ,
         "--uri", f"{backend_url}/api/v1/jobs/trigger/{site_key}", "--http-method", "POST",
@@ -132,11 +146,15 @@ def main() -> None:
     _, resp = call("GET", f"{base}/sites?page_size=100", key)
     sites = resp["data"] if isinstance(resp["data"], list) else resp["data"]["items"]
     wanted = set(args.only.split(",")) if args.only else None
-    for missing in sorted(set(SLOTS) - {s["key"] for s in sites}):
+    for missing in sorted((set(SLOTS) | set(DAILY)) - {s["key"] for s in sites}):
         print(f"[warn]    {missing} has a slot but is not a configured site")
 
     problems = 0
-    todo = sorted((s for s in sites if s["is_active"] and s["key"] in SLOTS), key=lambda s: slot_datetime(*SLOTS[s["key"]]))
+    midnight = datetime.min.replace(tzinfo=timezone.utc)  # daily sites first
+    todo = sorted(
+        (s for s in sites if s["is_active"] and (s["key"] in SLOTS or s["key"] in DAILY)),
+        key=lambda s: midnight if s["key"] in DAILY else slot_datetime(*SLOTS[s["key"]]),
+    )
     for site in todo:
         k = site["key"]
         if wanted and k not in wanted:
@@ -153,7 +171,7 @@ def main() -> None:
             problems += 1
             print(f"    PATCH failed (HTTP {status}): {str(result)[:200]}")
             continue
-        job = f"{JOB_PREFIX}{k}"
+        job = job_name(k)
         exists = subprocess.run(
             [GCLOUD, "scheduler", "jobs", "describe", job, "--project", args.project, "--location", args.location],
             capture_output=True, text=True,
